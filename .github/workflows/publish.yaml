@@ -184,14 +184,10 @@ jobs:
       !github.event.pull_request.head.repo.fork &&
       needs.check-dockerhub-token.outputs.HAS_DOCKERHUB_TOKEN == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # helm-gh-pages pushes to the gh-pages branch
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-
-      - name: Install Helm
-        uses: azure/setup-helm@v5
 
       - name: Prepare version
         run: |
@@ -209,23 +205,47 @@ jobs:
           app_version: "${{env.TAG}}"
           chart_version: "${{env.VERSION}}"
 
-      - name: Log in to ghcr.io registry
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u $ --password-stdin
+  # Separate from publish-helm-charts so that helm-gh-pages cannot request the
+  # signing identity, and the signed chart is packaged from the release tag.
+  publish-oci-chart:
+    needs: publish-helm-charts # also skipped when that job is
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # helm push to ghcr.io
+      id-token: write # cosign keyless signing (Sigstore Fulcio certificate)
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: 'Checkout gh-pages branch'
-        uses: actions/checkout@v7
-        with:
-          ref: gh-pages
+      - name: Install Helm
+        uses: azure/setup-helm@v5
 
-      - name: Push latest chart to OCI registry
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Log in to ghcr.io registry # helm and cosign both read docker's credentials
         env:
-          VERSION: "${{env.VERSION}}"
-        run: |
-          helm push kubelet-csr-approver-${VERSION}.tgz oci://ghcr.io/postfinance/charts/
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-      - name: Log out of the OCI registry
+      - name: Push the chart to the OCI registry
+        id: push
+        shell: bash # sets pipefail, so a failed helm push fails the step
         run: |
-          helm registry logout ghcr.io
+          version="${GITHUB_REF_NAME#v}"
+          helm package charts/kubelet-csr-approver --version "$version" --app-version "$GITHUB_REF_NAME" --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/kubelet-csr-approver-$version.tgz" oci://ghcr.io/postfinance/charts 2>&1 | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -n 's/^Digest: //p' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no valid chart digest in helm push output"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the chart (cosign, keyless)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/postfinance/charts/kubelet-csr-approver@${DIGEST}"
+
+      - name: Log out of ghcr.io registry
+        run: docker logout ghcr.io
 
   publish-untagged:
     needs:
