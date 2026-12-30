@@ -1,0 +1,143 @@
+version: "3"
+
+vars:
+  CLUSTER: kubelet-csr-approver
+  CONTEXT: kind-{{.CLUSTER}}
+  NAMESPACE: kube-system
+  KO: go run github.com/google/ko@v0.19.2
+  IMAGE_REPO: kind.local/kubelet-csr-approver
+
+tasks:
+  default:
+    cmds:
+      - task: up
+
+  up:
+    desc: create the kind cluster, build the image and deploy the controller
+    cmds:
+      - task: kind:up
+      - task: image
+      - task: deploy
+
+  kind:up:
+    desc: create the kind cluster (no-op if it exists)
+    status:
+      - kind get clusters | grep -qx '{{.CLUSTER}}'
+    cmds:
+      - kind create cluster --name {{.CLUSTER}} --config hack/kind-config.yaml
+
+  image:
+    desc: build the image with ko and load it into kind
+    vars:
+      # unique tag per build so helm always rolls the deployment
+      TAG:
+        sh: echo "dev-$(date +%s)"
+    cmds:
+      - >-
+        KO_DOCKER_REPO={{.IMAGE_REPO}}
+        KIND_CLUSTER_NAME={{.CLUSTER}}
+        COMMIT=$(git rev-parse HEAD)
+        REF=$(git describe --tags --always --dirty)
+        {{.KO}} build ./cmd/kubelet-csr-approver --bare --tags {{.TAG}}
+      - echo '{{.TAG}}' > .image-tag
+
+  deploy:
+    desc: install the helm chart with the last built image
+    preconditions:
+      - sh: test -f .image-tag
+        msg: no image built yet, run `task image`
+    cmds:
+      - >-
+        helm upgrade --install kubelet-csr-approver charts/kubelet-csr-approver
+        --kube-context {{.CONTEXT}}
+        --namespace {{.NAMESPACE}}
+        --set image.repository={{.IMAGE_REPO}}
+        --set image.tag=$(cat .image-tag)
+        --set image.pullPolicy=Never
+        --set replicas=1
+        --set leaderElection=false
+        --set providerRegex='^{{.CLUSTER}}-control-plane$'
+        --set bypassDnsResolution=true
+        --wait --timeout 2m
+
+  logs:
+    desc: tail the controller logs
+    cmds:
+      - kubectl logs -f deploy/kubelet-csr-approver -n {{.NAMESPACE}} --context {{.CONTEXT}}
+
+  csr:
+    desc: list certificate signing requests
+    cmds:
+      - kubectl get csr --context {{.CONTEXT}}
+
+  csr:approved:
+    desc: create a kubelet-serving CSR the controller approves
+    cmds:
+      - task: csr:create
+        vars:
+          NAME: demo-approved
+          DNS: "{{.CLUSTER}}-control-plane"
+          EXPECT: Approved
+
+  csr:denied:
+    desc: create a kubelet-serving CSR the controller denies (SAN not prefixed by node name)
+    cmds:
+      - task: csr:create
+        vars:
+          NAME: demo-denied
+          DNS: other-node.example.com
+          EXPECT: Denied
+
+  csr:denied-regex:
+    desc: create a kubelet-serving CSR the controller denies on the provider regex
+    cmds:
+      - task: csr:create
+        vars:
+          NAME: demo-denied-regex
+          DNS: "{{.CLUSTER}}-control-plane.example.com"
+          EXPECT: Denied
+
+  csr:clean:
+    desc: delete the demo CSRs
+    cmds:
+      - kubectl delete csr demo-approved demo-denied demo-denied-regex --ignore-not-found --context {{.CONTEXT}}
+
+  csr:create:
+    internal: true
+    silent: true
+    preconditions:
+      - sh: kind get clusters | grep -qx '{{.CLUSTER}}'
+        msg: cluster {{.CLUSTER}} not found, run `task up`
+    cmds:
+      - |
+        set -eu
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        node=system:node:{{.CLUSTER}}-control-plane
+        kc="kubectl --context {{.CONTEXT}}"
+
+        openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -keyout "$dir/key.pem" -out "$dir/csr.pem" \
+          -subj "/O=system:nodes/CN=$node" -addext "subjectAltName=DNS:{{.DNS}}" 2>/dev/null
+
+        $kc delete csr {{.NAME}} --ignore-not-found
+        # impersonate the node: the controller only approves system:node: requestors
+        $kc --as="$node" --as-group=system:nodes --as-group=system:authenticated create -f - <<EOF
+        apiVersion: certificates.k8s.io/v1
+        kind: CertificateSigningRequest
+        metadata:
+          name: {{.NAME}}
+        spec:
+          signerName: kubernetes.io/kubelet-serving
+          usages: [digital signature, key encipherment, server auth]
+          request: $(base64 < "$dir/csr.pem" | tr -d '\n')
+        EOF
+
+        $kc wait --for=condition={{.EXPECT}} csr/{{.NAME}} --timeout=30s
+        $kc get csr {{.NAME}} -o jsonpath='{.status.conditions[*].message}{"\n"}'
+
+  down:
+    desc: delete the kind cluster
+    cmds:
+      - kind delete cluster --name {{.CLUSTER}}
+      - rm -f .image-tag
