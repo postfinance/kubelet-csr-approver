@@ -6,6 +6,9 @@ vars:
   NAMESPACE: kube-system
   KO: go run github.com/google/ko@v0.19.2
   IMAGE_REPO: kind.local/kubelet-csr-approver
+  SETUP_ENVTEST: go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
+  # keep in sync with .github/workflows/publish.yaml
+  ENVTEST_K8S_VERSION: 1.30.x
 
 tasks:
   default:
@@ -18,6 +21,16 @@ tasks:
       - task: kind:up
       - task: image
       - task: deploy
+
+  test:
+    desc: run the unit tests against an envtest control plane
+    vars:
+      KUBEBUILDER_ASSETS:
+        sh: "{{.SETUP_ENVTEST}} use -p path {{.ENVTEST_K8S_VERSION}} --bin-dir {{.ROOT_DIR}}/local/envtest-bin"
+    env:
+      KUBEBUILDER_ASSETS: "{{.KUBEBUILDER_ASSETS}}"
+    cmds:
+      - go test -race -count=1 {{.CLI_ARGS}} ./...
 
   kind:up:
     desc: create the kind cluster (no-op if it exists)
