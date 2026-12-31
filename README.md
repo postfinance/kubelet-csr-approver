@@ -86,6 +86,20 @@ helm install kubelet-csr-approver kubelet-csr-approver/kubelet-csr-approver -n k
   --set bypassDnsResolution='false'
 ```
 
+The chart is also published to `oci://ghcr.io/postfinance/charts/kubelet-csr-approver`,
+signed with [cosign](https://github.com/sigstore/cosign) keyless by the release workflow.
+Only this OCI chart is signed, not the `.tgz` served by the Helm repository above.
+Verifying it needs cosign v3, or Flux ≥ 2.8 for `OCIRepository` `spec.verify`:
+
+```bash
+cosign verify ghcr.io/postfinance/charts/kubelet-csr-approver@sha256:<digest> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/postfinance/kubelet-csr-approver/\.github/workflows/publish\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+```
+
+Tags can be moved: to enforce a policy, verify and pin the chart by digest
+(`helm pull` prints it), not by tag.
+
 ## Attacker model -- what could go wrong ?
 
 Shall our CSR auto-approver not be implemented correctly, it might permit an
