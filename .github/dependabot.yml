@@ -13,6 +13,10 @@ updates:
     schedule:
       interval: "weekly"
     target-branch: main
+    groups:
+      k8s:
+        patterns:
+          - "k8s.io/*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
