@@ -15,8 +15,8 @@ jobs:
         env:
           HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
         run: |
-          echo "HAS_DOCKERHUB_TOKEN=$HAS_DOCKERHUB_TOKEN" >> $GITHUB_OUTPUT
-          echo "HAS_DOCKERHUB_TOKEN=$HAS_DOCKERHUB_TOKEN" >> $GITHUB_STEP_SUMMARY
+          echo "HAS_DOCKERHUB_TOKEN=$HAS_DOCKERHUB_TOKEN" >> "$GITHUB_OUTPUT"
+          echo "HAS_DOCKERHUB_TOKEN=$HAS_DOCKERHUB_TOKEN" >> "$GITHUB_STEP_SUMMARY"
 
   lint:
     runs-on: ubuntu-latest
@@ -48,7 +48,8 @@ jobs:
       - name: Run Unit tests @
         run: |
           source local/envtest-bin/env
-          export KUBEBUILDER_ASSETS=$(pwd)/$KUBEBUILDER_ASSETS
+          KUBEBUILDER_ASSETS="$(pwd)/$KUBEBUILDER_ASSETS"
+          export KUBEBUILDER_ASSETS
           go test -race -covermode atomic -coverprofile=profile.cov ./...
 
       - name: Send coverage
@@ -136,8 +137,9 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export TAG=$(echo ${{ github.ref }} | cut -d "/" -f 3 - )
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm --tags $TAG
+          TAG=$(echo ${{ github.ref }} | cut -d "/" -f 3 - )
+          export TAG
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm --tags "$TAG"
           ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm
 
       - name: Log in to ghcr.io registry
@@ -148,8 +150,9 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export TAG=$(echo ${{ github.ref }} | cut -d "/" -f 3 - )
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm --tags $TAG
+          TAG=$(echo ${{ github.ref }} | cut -d "/" -f 3 - )
+          export TAG
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm --tags "$TAG"
           ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm
 
       - name: Generate changelog
@@ -169,7 +172,7 @@ jobs:
           set +e
           git add CHANGELOG.md
           git commit -m "chore: Update changelog"
-          git push https://${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git main
+          git push "https://${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" main
 
       - name: Create Github release
         uses: softprops/action-gh-release@v3
@@ -191,10 +194,12 @@ jobs:
 
       - name: Prepare version
         run: |
-          export TAG=$(echo ${{ github.ref }} | cut -d '/' -f 3 - )
-          export VERSION=${TAG#v}
-          echo TAG=${TAG} >> $GITHUB_ENV
-          echo VERSION=${VERSION} >> $GITHUB_ENV
+          TAG=$(echo ${{ github.ref }} | cut -d '/' -f 3 - )
+          export TAG
+          VERSION=${TAG#v}
+          export VERSION
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "TAG: ${TAG}"
           echo "VERSION: ${VERSION}"
 
@@ -317,8 +322,9 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export FEAT=$(echo $REF  | awk -F 'feat/' '{print $2}')
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t $FEAT
+          FEAT=$(echo "$REF" | sed -E 's#^refs/heads/feat(ure)?/##; s#/#-#g')
+          export FEAT
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t "$FEAT"
 
       - name: Log in to ghcr.io registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $ --password-stdin
@@ -328,5 +334,6 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export FEAT=$(echo $REF  | awk -F 'feat/' '{print $2}')
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t $FEAT
+          FEAT=$(echo "$REF" | sed -E 's#^refs/heads/feat(ure)?/##; s#/#-#g')
+          export FEAT
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t "$FEAT"
