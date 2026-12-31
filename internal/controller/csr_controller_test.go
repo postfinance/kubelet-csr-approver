@@ -18,7 +18,9 @@ package controller_test
 
 import (
 	"net"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/foxcpp/go-mockdns"
 	"github.com/stretchr/testify/require"
@@ -43,6 +45,18 @@ func TestValidCsrApproved(t *testing.T) {
 	require.Nil(t, err, "Could not retrieve the CSR to check its approval status")
 	assert.False(t, denied)
 	assert.True(t, approved)
+
+	got, err := adminClientset.CertificatesV1().CertificateSigningRequests().Get(testContext, validCsr.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, got.Status.Conditions, 1)
+
+	evts, err := waitCsrEvents(validCsr.Name)
+	require.NoError(t, err)
+	require.Len(t, evts, 1)
+	require.Equal(t, "Normal", evts[0].eventType)
+	require.Equal(t, "Approved", evts[0].reason)
+	require.Equal(t, "Approve", evts[0].action)
+	require.Equal(t, "CSR complied with kubelet-csr-approver validation process", evts[0].note)
 }
 
 func TestWrongSignerCsr(t *testing.T) {
@@ -86,6 +100,56 @@ func TestSkipDenyFlag(t *testing.T) {
 	require.Nil(t, err, "Could not retrieve the CSR to check its approval status")
 	assert.False(t, denied)
 	assert.False(t, approved)
+
+	evts, err := waitCsrEvents(csr.Name)
+	require.NoError(t, err)
+	require.Len(t, evts, 1)
+	require.Equal(t, "Warning", evts[0].eventType)
+	require.Equal(t, "DenySkipped", evts[0].reason)
+	require.Equal(t, "Deny", evts[0].action)
+	require.Equal(t, "CSR not complying with kubelet-csr-approver validation process. Reason: "+
+		"The SAN DNS Name in the x509 CSR is not prefixed by the node name (hostname)", evts[0].note)
+
+	// the CSR must still be pending once the event is emitted
+	got, err := adminClientset.CertificatesV1().CertificateSigningRequests().Get(testContext, csr.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Empty(t, got.Status.Conditions)
+}
+
+func TestSkipDenyEventsAggregateIntoSeries(t *testing.T) {
+	csrParams := CsrParams{
+		csrName:     "csr-skip-deny-series",
+		ipAddresses: testNodeIpAddresses,
+		nodeName:    testNodeName,
+		dnsName:     "fishing-test.google.com",
+	}
+	csr := createCsr(t, csrParams)
+
+	csrController.SkipDenyCSR = true
+	defer func() { csrController.SkipDenyCSR = false }()
+
+	_, nodeClientSet, _ := createControlPlaneUser(t, csr.Spec.Username, []string{"system:masters"})
+	_, err := nodeClientSet.CertificatesV1().CertificateSigningRequests().Create(testContext, &csr, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = waitCsrEvents(csr.Name)
+	require.NoError(t, err)
+
+	// every metadata change bumps the resourceVersion and triggers another reconcile of the still pending CSR
+	csrs := adminClientset.CertificatesV1().CertificateSigningRequests()
+	for i := range 2 {
+		cur, err := csrs.Get(testContext, csr.Name, metav1.GetOptions{})
+		require.NoError(t, err)
+		cur.Annotations = map[string]string{"touch": strconv.Itoa(i)}
+		_, err = csrs.Update(testContext, cur, metav1.UpdateOptions{})
+		require.NoError(t, err)
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	require.Eventually(t, func() bool {
+		evts, err := waitCsrEvents(csr.Name)
+		return err == nil && len(evts) == 1 && evts[0].seriesCount >= 2
+	}, 10*time.Second, 500*time.Millisecond, "repeated DenySkipped events must aggregate into one series")
 }
 
 func TestNonMatchingCommonNameUsername(t *testing.T) {
@@ -107,6 +171,19 @@ func TestNonMatchingCommonNameUsername(t *testing.T) {
 	require.Nil(t, err, "Could not retrieve the CSR to check its approval status")
 	assert.True(t, denied)
 	assert.False(t, approved)
+
+	got, err := adminClientset.CertificatesV1().CertificateSigningRequests().Get(testContext, csr.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, got.Status.Conditions, 1)
+
+	evts, err := waitCsrEvents(csr.Name)
+	require.NoError(t, err)
+	require.Len(t, evts, 1)
+	require.Equal(t, "Warning", evts[0].eventType)
+	require.Equal(t, "Denied", evts[0].reason)
+	require.Equal(t, "Deny", evts[0].action)
+	require.Equal(t, "CSR not complying with kubelet-csr-approver validation process. Reason: "+
+		"CSR username does not match the parsed x509 certificate request commonname", evts[0].note)
 }
 
 func TestRegexCheckActiveWithBypass(t *testing.T) {
@@ -173,7 +250,20 @@ func TestInvalidRegexName(t *testing.T) {
 	require.Nil(t, err, "Could not retrieve the CSR to check its approval status")
 	assert.True(t, denied)
 	assert.False(t, approved)
+
+	// the regex is shown verbatim (not %q-escaped), the SAN name quoted
+	wantReason := `The SAN DNS name "` + testNodeName + `.phishingTemptative.ch" in the x509 CR ` +
+		`is not allowed by the Cloud provider regex "^[\w-]*\.test\.ch$"`
+	require.Contains(t, reason, wantReason)
+
+	evts, err := waitCsrEvents(csr.Name)
+	require.NoError(t, err)
+	require.Len(t, evts, 1)
+	require.Equal(t, "Denied", evts[0].reason)
+	require.Equal(t, reason, evts[0].note)
+	require.Contains(t, evts[0].note, wantReason)
 }
+
 func TestUnresolvedDNSName(t *testing.T) {
 	csrParams := CsrParams{
 		csrName:  "csr-unresolved-dnsName",

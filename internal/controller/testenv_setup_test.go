@@ -19,6 +19,7 @@ package controller_test
 import (
 	"context"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -57,7 +58,7 @@ var testContext context.Context
 var testContextCancel context.CancelFunc
 
 func waitCsrApprovalStatus(csrName string) (approved, denied bool, reason string, err error) {
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		time.Sleep(250 * time.Millisecond)
 		csr, err := adminClientset.CertificatesV1().CertificateSigningRequests().
 			Get(testContext, csrName, metav1.GetOptions{})
@@ -82,6 +83,51 @@ func waitCsrApprovalStatus(csrName string) (approved, denied bool, reason string
 		}
 	}
 	return
+}
+
+type csrEvent struct {
+	eventType string
+	reason    string
+	action    string
+	note      string
+	// seriesCount is 0 for a singleton event
+	seriesCount int32
+}
+
+// waitCsrEvents polls the events.k8s.io/v1 events regarding the CSR until at least one shows up.
+func waitCsrEvents(csrName string) (evts []csrEvent, err error) {
+	for range 20 {
+		time.Sleep(250 * time.Millisecond)
+
+		list, listErr := adminClientset.EventsV1().Events(metav1.NamespaceAll).
+			List(testContext, metav1.ListOptions{})
+		if listErr != nil {
+			err = listErr
+			continue
+		}
+
+		evts = nil
+		for _, e := range list.Items {
+			if e.Regarding.Kind != "CertificateSigningRequest" || e.Regarding.Name != csrName {
+				continue
+			}
+			evt := csrEvent{eventType: e.Type, reason: e.Reason, action: e.Action, note: e.Note}
+			if e.Series != nil {
+				evt.seriesCount = e.Series.Count
+			}
+			evts = append(evts, evt)
+		}
+
+		if len(evts) > 0 {
+			return evts, nil
+		}
+	}
+
+	if err == nil {
+		err = fmt.Errorf("no events found for CSR %q", csrName)
+	}
+
+	return evts, err
 }
 
 type CsrParams struct {
