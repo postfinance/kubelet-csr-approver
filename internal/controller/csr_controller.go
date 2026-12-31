@@ -267,7 +267,7 @@ func (r *CertificateSigningRequestReconciler) recordDecision(csr *certificatesv1
 	// the event cache key includes the regarding reference: without a stable resourceVersion
 	// repeated events for the same CSR would not aggregate into one series
 	regarding := &certificatesv1.CertificateSigningRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: csr.Name, UID: csr.UID},
+		Name: csr.Name, UID: csr.UID,
 	}
 
 	r.EventRecorder.Eventf(regarding, nil, ev.eventType, ev.reason, ev.action, "%s", ev.message)

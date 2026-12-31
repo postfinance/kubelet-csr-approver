@@ -20,7 +20,7 @@ func TestValidate(t *testing.T) {
 	providerIPSet, err := ipSet.IPSet()
 	require.NoError(t, err)
 
-	r := &CertificateSigningRequestReconciler{Config: Config{
+	r := &CertificateSigningRequestReconciler{
 		RegexStr:             `^[\w-]*\.test\.ch$`,
 		ProviderRegexp:       regexp.MustCompile(`^[\w-]*\.test\.ch$`).MatchString,
 		ProviderIPSet:        providerIPSet,
@@ -28,8 +28,7 @@ func TestValidate(t *testing.T) {
 		AllowedDNSNames:      1,
 		DNSResolver: &mockdns.Resolver{Zones: map[string]mockdns.Zone{
 			"node.test.ch.": {A: []string{"192.168.1.1"}},
-		}},
-	}}
+		}}}
 
 	tooLong := int32(7200)
 	maxExpiration := int32(3600)
