@@ -317,8 +317,8 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export FEAT=$(echo $REF  | awk -F 'feat/' '{print $2}')
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t $FEAT
+          export FEAT=$(echo "$REF" | sed -E 's#^refs/heads/feat(ure)?/##; s#/#-#g')
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t "$FEAT"
 
       - name: Log in to ghcr.io registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $ --password-stdin
@@ -328,5 +328,5 @@ jobs:
         run: |
           export REF=${{ github.ref}}
           export COMMIT=${{ github.sha}}
-          export FEAT=$(echo $REF  | awk -F 'feat/' '{print $2}')
-          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t $FEAT
+          export FEAT=$(echo "$REF" | sed -E 's#^refs/heads/feat(ure)?/##; s#/#-#g')
+          ko publish ./cmd/kubelet-csr-approver/ --base-import-paths --platform=linux/amd64,linux/arm64,linux/arm -t "$FEAT"
