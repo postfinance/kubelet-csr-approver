@@ -1,5 +1,39 @@
 
-## [1.2.16] - 2026-11-19
+## [1.3.0] - 2026-12-31
+
+**Full Changelog**: https://github.com/postfinance/kubelet-csr-approver/compare/v1.2.16...v1.3.0
+
+### 🚀 Features
+
+- *(controller)* Emit events for CSR approval decisions (#339) - ([a474f24](https://github.com/postfinance/kubelet-csr-approver/commit/a474f24ea279afc8214ed2d051ea8d9a061d817a))
+
+### 🐛 Bug Fixes
+
+- *(ci)* Derive image tag for feature/* branches - ([3ea98b7](https://github.com/postfinance/kubelet-csr-approver/commit/3ea98b7c1fc857ad4d4a00e92f01e875700e2e75))
+
+### ⚙️ Miscellaneous Tasks
+
+- Update changelog - ([b9fa684](https://github.com/postfinance/kubelet-csr-approver/commit/b9fa6845d2ed1f25cee5d36f19e34a51d6a9b8a2))
+- Sign the OCI Helm chart with cosign keyless - ([6236304](https://github.com/postfinance/kubelet-csr-approver/commit/62363049c58f6108452c003d91e0080cbd29e077))
+- Fix shellcheck findings in publish workflow - ([9203961](https://github.com/postfinance/kubelet-csr-approver/commit/9203961b92b2e5e315d9aa9a384ac8109a602ef0))
+- Bump go-version to 1.27 - ([7c3e1ac](https://github.com/postfinance/kubelet-csr-approver/commit/7c3e1ac0aed52db0afd8152ef74dc4b09a9fd2e9))
+- Group k8s.io dependabot updates - ([df80f4b](https://github.com/postfinance/kubelet-csr-approver/commit/df80f4bbe26d151745eed47c18dbf338db6b0cbc))
+
+### Build
+
+- *(deps)* Bump sigs.k8s.io/controller-runtime from 0.25.2 to 0.25.3 - ([ac5ce84](https://github.com/postfinance/kubelet-csr-approver/commit/ac5ce848cd86ecfe824dd3ed4d9d6708e4d26ad4))
+- *(deps)* Bump go to 1.27.5 and apply go fix - ([87f27aa](https://github.com/postfinance/kubelet-csr-approver/commit/87f27aacbb941aa26b4d9e796d5746fb528c07fb))
+- *(deps)* Bump golangci/golangci-lint-action from 9.3.0 to 10.0.0 - ([9e28f51](https://github.com/postfinance/kubelet-csr-approver/commit/9e28f5131305c08895594e93548566672663c7cc))
+- *(deps)* Bump the k8s group with 3 updates - ([bd19e9d](https://github.com/postfinance/kubelet-csr-approver/commit/bd19e9d2bfe94b56eb1d9341dcaba7d357edbdce))
+- *(deps)* Bump k8s.io/apiextensions-apiserver to v0.38.0 - ([ae70583](https://github.com/postfinance/kubelet-csr-approver/commit/ae7058334aceb928bb05fa5c80960e5fea1a91aa))
+- Add Taskfile for local kind setup - ([10c5b40](https://github.com/postfinance/kubelet-csr-approver/commit/10c5b4042966f45714b4ea38bf5da9e5c6d0eec3))
+- Add Taskfile test task with envtest setup - ([26fb7c9](https://github.com/postfinance/kubelet-csr-approver/commit/26fb7c9407cba6d095d968720443f6e1a3c4e0c2))
+
+
+
+
+## New Contributors
+* @spnngl made their first contribution## [1.2.16] - 2026-11-19
 
 **Full Changelog**: https://github.com/postfinance/kubelet-csr-approver/compare/v1.2.15...v1.2.16
 
