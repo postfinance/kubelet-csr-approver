@@ -77,7 +77,7 @@ func CreateControllerManager(config *controller.Config, logger logr.Logger) (
 
 	var setBuilder netipx.IPSetBuilder
 
-	for _, ipPrefix := range strings.Split(config.IPPrefixesStr, ",") {
+	for ipPrefix := range strings.SplitSeq(config.IPPrefixesStr, ",") {
 		ipPref, err := netip.ParsePrefix(ipPrefix)
 		if err != nil {
 			logger.V(-5).Info(fmt.Sprintf("Unable to parse IP prefix: %s, exiting", ipPrefix))
@@ -126,6 +126,7 @@ func CreateControllerManager(config *controller.Config, logger logr.Logger) (
 	csrController.ClientSet = clientset.NewForConfigOrDie(config.K8sConfig)
 	csrController.Client = mgr.GetClient()
 	csrController.Scheme = mgr.GetScheme()
+	csrController.EventRecorder = mgr.GetEventRecorder(controller.EventReporterName)
 
 	if err = csrController.SetupWithManager(mgr); err != nil {
 		logger.Error(err, "unable to create controller", "controller", "CertificateSigningRequest")

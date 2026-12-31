@@ -9,6 +9,8 @@ vars:
   SETUP_ENVTEST: go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
   # keep in sync with .github/workflows/publish.yaml
   ENVTEST_K8S_VERSION: 1.30.x
+  # `task deploy SKIP_DENY=true` runs the controller with --skip-deny-step
+  SKIP_DENY: "false"
 
 tasks:
   default:
@@ -16,7 +18,7 @@ tasks:
       - task: up
 
   up:
-    desc: create the kind cluster, build the image and deploy the controller
+    desc: create the kind cluster, build the image and deploy the controller (SKIP_DENY=true runs it with --skip-deny-step)
     cmds:
       - task: kind:up
       - task: image
@@ -55,7 +57,7 @@ tasks:
       - echo '{{.TAG}}' > .image-tag
 
   deploy:
-    desc: install the helm chart with the last built image
+    desc: install the helm chart with the last built image (SKIP_DENY=true runs it with --skip-deny-step)
     preconditions:
       - sh: test -f .image-tag
         msg: no image built yet, run `task image`
@@ -71,6 +73,7 @@ tasks:
         --set leaderElection=false
         --set providerRegex='^{{.CLUSTER}}-control-plane$'
         --set bypassDnsResolution=true
+        --set skipDenyStep={{.SKIP_DENY}}
         --wait --timeout 2m
 
   logs:
@@ -146,8 +149,35 @@ tasks:
           request: $(base64 < "$dir/csr.pem" | tr -d '\n')
         EOF
 
-        $kc wait --for=condition={{.EXPECT}} csr/{{.NAME}} --timeout=30s
-        $kc get csr {{.NAME}} -o jsonpath='{.status.conditions[*].message}{"\n"}'
+        # with --skip-deny-step the CSR stays pending, so the event is the only outcome
+        skip=$($kc get deploy kubelet-csr-approver -n {{.NAMESPACE}} \
+          -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SKIP_DENY_STEP")].value}')
+        reason={{.EXPECT}}
+        if [ "$reason" = Denied ] && [ "$skip" = true ]; then
+          reason=DenySkipped
+        fi
+
+        # cluster-scoped objects get their events in the default namespace
+        wait_event() {
+          for _ in $(seq 30); do
+            $kc events -n default --for csr/{{.NAME}} 2>/dev/null | grep -q "$reason" && return 0
+            sleep 1
+          done
+          echo "no $reason event for csr/{{.NAME}}" >&2
+          return 1
+        }
+
+        if [ "$reason" = DenySkipped ]; then
+          wait_event
+          conditions=$($kc get csr {{.NAME}} -o jsonpath='{.status.conditions[*].type}')
+          [ -z "$conditions" ] || { echo "csr/{{.NAME}} not pending: $conditions" >&2; exit 1; }
+          echo "csr/{{.NAME}} left pending (deny step skipped)"
+        else
+          $kc wait --for=condition={{.EXPECT}} csr/{{.NAME}} --timeout=30s
+          wait_event
+          $kc get csr {{.NAME}} -o jsonpath='{.status.conditions[*].message}{"\n"}'
+        fi
+        $kc events -n default --for csr/{{.NAME}}
 
   down:
     desc: delete the kind cluster

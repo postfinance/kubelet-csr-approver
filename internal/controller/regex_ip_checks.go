@@ -44,7 +44,9 @@ func (r *CertificateSigningRequestReconciler) DNSCheck(ctx context.Context, csr 
 		}
 
 		if valid = r.ProviderRegexp(sanDNSName); !valid {
-			reason = "The SAN DNS name in the x509 CR is not allowed by the Cloud provider regex"
+			// %q escapes the requester-controlled name; the operator-controlled regex stays verbatim
+			reason = fmt.Sprintf(`The SAN DNS name %q in the x509 CR is not allowed by the Cloud provider regex "%s"`,
+				sanDNSName, r.RegexStr)
 			return valid, reason, err
 		}
 	}
@@ -112,7 +114,7 @@ func (r *CertificateSigningRequestReconciler) WhitelistedIPCheck(_ *certificates
 		if !r.ProviderIPSet.Contains(ipa) {
 			return false,
 				fmt.Sprintf(
-					"One of the SAN IP addresses, %s, is not part"+
+					"One of the SAN IP addresses, %s, is not part "+
 						"of the allowed IP Prefixes/Subnets, denying the CSR.", ipa),
 				nil
 		}

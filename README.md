@@ -59,11 +59,15 @@ it permits having a DNS name that differs (i.e. isn't prefixed) by the hostname
   you need to set this flag to `true`
 * `--skip-deny-step` or `SKIP_DENY_STEP` permits skipping denial of CSRs. when
   set to true, kubelet-csr-approver will only ever approve a CSR, never deny
-  it.
+  it. A CSR that fails validation stays pending and gets a `DenySkipped`
+  warning event with the reason it would have been denied.
 * `--allowed-dns-names` or `ALLOWED_DNS_NAMES` permits allowing more than one
   DNS name in the certificate request. the default value is set to 1.
 * `--leader-election` or `LEADER_ELECTION` permits enabling leader election
   when running with multiple replicas
+
+Approvals and denials are recorded as events on the CSR, visible with
+`kubectl describe csr <name>`.
 
 It is important to understand that the node DNS name needs to be
 resolvable for the `kubelet-csr-approver` to work properly. If this is an issue
